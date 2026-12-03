@@ -163,15 +163,17 @@ flowchart TB
 
 ### Passo 1 - Um servidor separado com Linux Mint
 
-Usamos um notebook antigo (Intel i5, 8 GB de RAM) com Linux Mint 22 instalado do zero, ligado 24 horas com a tampa fechada.
+Usamos um notebook antigo (Intel i5, 8 GB de RAM) com Linux Mint 22.3 instalado do zero, ligado 24 horas com a tampa fechada.
 
 **Por quê:** o OpenBot dá acesso total ao ambiente onde roda. Se ele ficasse no computador pessoal, teria alcance sobre arquivos, navegador logado e chaves. Num servidor separado, o pior caso fica restrito àquela máquina. Além disso, rotinas e Alexa precisam do agente acordado de madrugada, e um notebook parado vira servidor de graça, com a bateria funcionando como nobreak. O Mint foi escolhido por ser Ubuntu por baixo (a documentação de tudo funciona) e leve.
 
 1. Instale o Mint e atualize (`sudo apt update && sudo apt upgrade`).
 2. Instale a base: `curl git openssh-server htop zram-tools unattended-upgrades`. O zram comprime parte da RAM e ajuda muito com 8 GB; o unattended-upgrades aplica só atualizações de segurança.
 3. Impeça a suspensão ao fechar a tampa: em `/etc/systemd/logind.conf`, `HandleLidSwitch=ignore` (e as variantes `ExternalPower` e `Docked`), e depois `sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target`.
-4. Se o hardware suportar, limite a carga da bateria em cerca de 80% com o TLP. Bateria sempre em 100% e quente estufa.
+4. Se o hardware suportar, limite a carga da bateria em cerca de 80% com o TLP (bateria sempre em 100% e quente estufa). Confira antes: se não existir `/sys/class/power_supply/BAT*/charge_control_end_threshold`, o notebook não aceita limite pelo sistema. Foi o nosso caso, então ficamos sem o TLP.
 5. Configure o firewall: `ufw default deny incoming`, libere a interface `tailscale0` e o SSH só pela rede local.
+
+> **Dica:** com 8 GB e uma dúzia de containers, o zram trabalha de verdade: no nosso servidor ele chega a guardar mais de 3 GB comprimidos. Vale manter também um swapfile pequeno como reserva.
 
 ### Passo 2 - Docker e Tailscale
 
