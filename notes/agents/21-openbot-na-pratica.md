@@ -69,7 +69,7 @@ Uma rotina liga um agente a um gatilho. O gatilho pode ser **horário** ("todo d
 
 ## OpenBot vs Grok Bot
 
-O Grok Bot, da SpaceXSI (antiga xAI), resolve o mesmo problema com a filosofia oposta. Cada "Bot" tem nome, função e memória, e todos os Bots da conta trabalham num **computador persistente na nuvem**. Você fecha o notebook e a rotina continua. Em troca, você não escolhe o modelo: o próprio Grok Bot decide qual usar em cada tarefa.
+O Grok Bot, da xAI (hoje parte da SpaceX), resolve o mesmo problema com a filosofia oposta. Cada "Bot" tem nome, função e memória, e todos os Bots da conta trabalham num **computador persistente na nuvem**. Você fecha o notebook e a rotina continua. Em troca, você não escolhe o modelo: o próprio Grok Bot decide qual usar em cada tarefa.
 
 | Aspecto      | OpenBot                                                            | Grok Bot                                                            |
 | ------------ | ------------------------------------------------------------------ | ------------------------------------------------------------------- |
@@ -157,7 +157,7 @@ flowchart TB
 | imap-mcp                    | Gmail ao vivo por IMAP, só leitura                      | `mcp-upstream`                                         |
 | google-mcp + google-indexer | Cópia local dos e-mails com busca rápida                | `mcp-upstream`; o indexador só sai para o Google       |
 | pluggy-mcp                  | Bancos via Open Finance, só leitura                     | `mcp-upstream`                                         |
-| homeassistant               | Casa, servidor MCP e Alexa Media Player                 | `mcp-upstream`; web em `127.0.0.1`                     |
+| homeassistant               | Casa e servidor MCP; fala nos Echos (em andamento)      | `mcp-upstream`; web em `127.0.0.1`                     |
 | alexa-bridge                | Recebe a skill da Alexa e chama a rotina do OpenBot     | `127.0.0.1`, publicado só pelo Tailscale Funnel        |
 | portainer e jellyfin        | Painel do Docker e servidor de mídia (bônus)            | `127.0.0.1`, acesso pelo Tailscale                     |
 
@@ -234,7 +234,7 @@ services:
 
 1. Abra o OpenBot e faça o login dos provedores (Claude Code, Codex) **dentro do container**. Os logins ficam no volume `openbot-data`.
 2. Cadastre o gateway como servidor MCP do provedor: `http://mcp-gateway:8000/mcp`, com o cabeçalho `Authorization: Bearer <GATEWAY_BEARER>`. É o **único** MCP que o OpenBot conhece.
-3. Ao trocar de arquitetura (de um Mac ARM para um notebook Intel), o OpenBot baixa sozinho os runtimes dos provedores; confira nos logs que eles aparecem como disponíveis.
+3. Ao trocar de arquitetura (de um Mac ARM para um notebook Intel), os runtimes dos provedores **não** vêm junto: em Providers eles aparecem como não baixados. Baixe cada um pela interface e confira que ficam disponíveis.
 
 **Por quê:** versão fixa porque atualizar um agente muda comportamento; a atualização é feita de propósito, com backup antes. E o OpenBot conhece um único token, o do gateway: mesmo que um prompt malicioso o faça vazar tudo o que sabe, ele não tem a senha do banco, do Google nem da casa.
 
@@ -346,7 +346,7 @@ O Home Assistant roda como container na mesma stack, ligado à rede `mcp-upstrea
 4. Crie um token de acesso de longa duração no seu perfil e grave no `.env` do gateway por script.
 5. No gateway: consultas livres (estado da casa, data e hora, listas) e **todo comando** (ligar, desligar, timers, aspirador, listas) com aprovação.
 
-Para a Alexa, instalamos o HACS e o Alexa Media Player no Home Assistant, para ele conseguir falar nos Echos, e criamos um script `falar_na_alexa`, liberado sem aprovação porque só fala, não comanda nada. Do outro lado, uma skill própria manda o pedido para o OpenBot:
+Para a Alexa, a ideia é o Home Assistant falar nos Echos por um script `falar_na_alexa`, liberado sem aprovação porque só fala, não comanda nada. Do outro lado, uma skill própria manda o pedido para o OpenBot:
 
 ```mermaid
 sequenceDiagram
@@ -356,7 +356,7 @@ sequenceDiagram
     participant O as OpenBot
     participant G as mcp-gateway
     participant H as Home Assistant
-    V->>E: "Alexa, peça ao agente: tem luz acesa?"
+    V->>E: "Alexa, pede pro assistente da casa ver se tem luz acesa"
     E->>B: pedido da skill via Tailscale Funnel
     B->>B: confere assinatura da Amazon e Skill ID
     B->>O: webhook assinado (Standard Webhooks)
@@ -375,6 +375,8 @@ sequenceDiagram
 3. Publique só o caminho da skill com o **Tailscale Funnel**, o único ponto da stack aberto à internet.
 4. No OpenBot, crie uma rotina com gatilho Webhook, copie a URL e o segredo (mostrado uma vez) e grave na ponte.
 5. Crie um agente "Casa" com instruções para responder em até 2 frases, com números por extenso e sem nunca falar cartão, CPF ou conteúdo de e-mail em voz alta, porque o Echo é compartilhado.
+
+> **Em andamento:** a skill e a ponte funcionam (o simulador da Alexa recebe "Pode pedir."), mas a parte do Echo falar ainda não. Tanto o Alexa Media Player (HACS) quanto a integração oficial Alexa Devices precisam fazer login na conta Amazon, e o login novo da Amazon cai numa verificação extra (CVF) que essas integrações ainda não tratam bem; tentativas repetidas pioram, porque a Amazon passa a pedir mais verificação. Enquanto isso, a instrução da rotina diz ao agente que, se a ferramenta de falar falhar, responda no app do OpenBot começando com "Pedido pela Alexa:". O passo a passo abaixo é o desenho completo; o fluxo ponta a ponta ainda não foi testado.
 
 **Por quê:** a Alexa espera resposta em poucos segundos, e o agente pode levar mais. Por isso a ponte responde "mandei" na hora e o agente fala depois, pelo Home Assistant. E a ponte valida tudo antes de chamar o OpenBot: só a sua skill, assinada pela Amazon, consegue disparar a rotina.
 
@@ -395,9 +397,10 @@ Comandos de escrita continuam parando na página de aprovação: o WhatsApp é s
 
 ### Passo 10 - Operação: backup, acesso e atualização
 
-- **Backup diário** por um timer do systemd, antes da rotina financeira: para o OpenBot por segundos, empacota o volume de dados, os `.env`, as credenciais e as configs, e criptografa com gpg para uma **chave pública**. A chave privada não fica no servidor, então quem roubar o notebook não abre o backup.
+- **Backup diário** por um timer do systemd, antes da rotina financeira: para o OpenBot durante o empacotamento (alguns minutos, o arquivo passa de 1 GB), empacota o volume de dados, os `.env`, as credenciais e as configs, e criptografa com gpg para uma **chave pública**. A chave privada não fica no servidor, então quem roubar o notebook não abre o backup.
 - **Acesso:** tudo pelo Tailscale. Página de aprovação, Home Assistant e painéis com HTTPS via `tailscale serve`.
-- **Atualização:** `git pull` e `docker compose up -d --build`. Mudou um `.env`? Use `--force-recreate`, porque `restart` não relê o arquivo.
+- **Atualização dos serviços próprios:** `git pull` e `docker compose up -d --build`. Mudou um `.env`? Use `--force-recreate`, porque `restart` não relê o arquivo.
+- **Atualização do OpenBot:** rode o backup, troque a versão fixa no `compose.yaml`, faça `docker pull` da imagem nova e só então `docker compose up -d`. A imagem tem alguns GB: num notebook no Wi-Fi, o download pode derrubar a conexão por um tempo, então baixe antes e troque depois, com a versão antiga ainda rodando.
 - **Segredos:** cada pasta tem um `.env.example` só com os nomes das variáveis; os valores ficam fora do git, com permissão 600, gravados por scripts que perguntam sem mostrar na tela.
 - **Auditoria:** o log JSONL do gateway mostra cada chamada, o que foi bloqueado e por quê.
 
@@ -462,6 +465,8 @@ Vale fechar desfazendo uma leitura errada: o OpenBot não é perigoso por ter ac
 - [Model Context Protocol Server](https://www.home-assistant.io/integrations/mcp_server/) - Home Assistant (documentação oficial), en
 - [Exposing entities to Assist](https://www.home-assistant.io/voice_control/voice_remote_expose_devices/) - Home Assistant (documentação oficial), en
 - [HACS](https://hacs.xyz) e [Alexa Media Player](https://github.com/alandtse/alexa_media_player) - GitHub, en
+- [Alexa Devices](https://www.home-assistant.io/integrations/alexa_devices/) - Home Assistant (documentação oficial), en
+- [aioamazondevices #1278](https://github.com/chemelli74/aioamazondevices/issues/1278) - GitHub (problema do login com verificação da Amazon), en
 - [Alexa Skills Kit SDK for Python](https://github.com/alexa/alexa-skills-kit-sdk-for-python) - GitHub (Amazon), en
 - [Baileys](https://github.com/WhiskeySockets/Baileys) - GitHub, en
 - [Notion MCP Server](https://github.com/makenotion/notion-mcp-server) - GitHub (Notion), en
